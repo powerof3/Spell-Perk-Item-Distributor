@@ -3,6 +3,13 @@
 
 namespace Outfits
 {
+	namespace
+	{
+		/// Actors whose 3D a QueuedCharacter task running on this thread loads in the background.
+		thread_local std::vector<RE::ActorHandle> loadedInBackground;
+		thread_local std::uint32_t                queuedCharacterRuns = 0;
+	}
+
 	//RE::BSEventNotifyControl Manager::ProcessEvent(const RE::TESContainerChangedEvent* event, RE::BSTEventSource<RE::TESContainerChangedEvent>*)
 	//{
 	//	if (event) {
@@ -56,14 +63,14 @@ namespace Outfits
 		if (!isLoadingGame) {
 			if (isBackgroundLoading) {
 				const auto handle = actor->GetHandle();
-				SKSE::GetTaskInterface()->AddTask([handle]() {
-					if (const auto actorPtr = handle.get()) {
-						const auto manager = GetSingleton();
-						if (const auto outfit = manager->ResolveWornOutfit(actorPtr.get(), false); outfit) {
-							manager->ApplyOutfit(actorPtr.get(), outfit->distributed, true);
-						}
-					}
-				});
+				if (queuedCharacterRuns > 0) {
+					// The model is being built on this loader thread, and the game keeps reading the actor's inventory here
+					// until its loading task is done. Changing the outfit on the main thread meanwhile can leave a mesh of the
+					// old outfit in a slot that already holds the new item, so the change waits for ProcessQueuedCharacterRun.
+					loadedInBackground.push_back(handle);
+				} else {
+					QueueOutfitApply(handle);
+				}
 			} else {
 				if (const auto outfit = ResolveWornOutfit(actor, false); outfit) {
 					ApplyOutfit(actor, outfit->distributed);
@@ -72,6 +79,31 @@ namespace Outfits
 		}
 
 		return funcCall();
+	}
+
+	void Manager::QueueOutfitApply(RE::ActorHandle handle)
+	{
+		SKSE::GetTaskInterface()->AddTask([handle]() {
+			if (const auto actorPtr = handle.get()) {
+				const auto manager = GetSingleton();
+				if (const auto outfit = manager->ResolveWornOutfit(actorPtr.get(), false); outfit) {
+					manager->ApplyOutfit(actorPtr.get(), outfit->distributed, true);
+				}
+			}
+		});
+	}
+
+	bool Manager::ProcessQueuedCharacterRun(std::function<bool()> funcCall)
+	{
+		const auto first = loadedInBackground.size();
+		++queuedCharacterRuns;
+		const auto result = funcCall();
+		--queuedCharacterRuns;
+		for (auto i = first; i < loadedInBackground.size(); ++i) {
+			QueueOutfitApply(loadedInBackground[i]);
+		}
+		loadedInBackground.resize(first);
+		return result;
 	}
 
 	bool Manager::ProcessResetReference(RE::Actor* actor, std::function<bool()> funcCall)
