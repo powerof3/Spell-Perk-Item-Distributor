@@ -53,25 +53,34 @@ namespace Outfits
 
 	RE::NiAVObject* Manager::ProcessLoad3D(RE::Actor* actor, bool isBackgroundLoading, std::function<RE::NiAVObject*()> funcCall)
 	{
-		if (!isLoadingGame) {
-			if (isBackgroundLoading) {
-				const auto handle = actor->GetHandle();
-				SKSE::GetTaskInterface()->AddTask([handle]() {
-					if (const auto actorPtr = handle.get()) {
-						const auto manager = GetSingleton();
-						if (const auto outfit = manager->ResolveWornOutfit(actorPtr.get(), false); outfit) {
-							manager->ApplyOutfit(actorPtr.get(), outfit->distributed, true);
-						}
-					}
-				});
-			} else {
-				if (const auto outfit = ResolveWornOutfit(actor, false); outfit) {
-					ApplyOutfit(actor, outfit->distributed);
-				}
+		// Actors loaded in the background get their outfit once their loading task is done (ProcessQueuedCharacterRun).
+		if (!isLoadingGame && !isBackgroundLoading) {
+			if (const auto outfit = ResolveWornOutfit(actor, false); outfit) {
+				ApplyOutfit(actor, outfit->distributed);
 			}
 		}
 
 		return funcCall();
+	}
+
+	void Manager::ProcessQueuedCharacterRun(RE::ObjectRefHandle handle)
+	{
+		if (isLoadingGame) {
+			return;
+		}
+
+		// The task built the model on a loader thread and read the actor's inventory until it was done. Changing the outfit
+		// on the main thread meanwhile could leave a mesh of the old outfit in a slot that already holds the new item.
+		SKSE::GetTaskInterface()->AddTask([handle]() {
+			if (const auto ref = handle.get()) {
+				if (const auto actor = ref->As<RE::Actor>()) {
+					const auto manager = GetSingleton();
+					if (const auto outfit = manager->ResolveWornOutfit(actor, false); outfit) {
+						manager->ApplyOutfit(actor, outfit->distributed, true);
+					}
+				}
+			}
+		});
 	}
 
 	bool Manager::ProcessResetReference(RE::Actor* actor, std::function<bool()> funcCall)

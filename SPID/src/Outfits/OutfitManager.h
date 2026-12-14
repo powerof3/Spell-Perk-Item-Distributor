@@ -231,6 +231,9 @@ namespace Outfits
 		HOOK_HANDLER(bool, ShouldBackgroundClone, RE::Character*)
 		HOOK_HANDLER(RE::NiAVObject*, Load3D, RE::Actor*, bool isBackgroundLoading)
 
+		friend struct QueuedCharacterRun;
+		void ProcessQueuedCharacterRun(RE::ObjectRefHandle);
+
 		HOOK_HANDLER(void, InitItemImpl, RE::TESNPC*)
 
 		HOOK_HANDLER(void, Resurrect, RE::Actor*, bool resetInventory)

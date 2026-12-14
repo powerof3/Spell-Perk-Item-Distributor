@@ -55,6 +55,43 @@ namespace Outfits
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
+	/// The game's task that loads a Character's 3D on a loader thread (CommonLib has no class for it).
+	struct QueuedCharacter
+	{
+		static constexpr auto VTABLE = RE::VTABLE_QueuedCharacter;
+	};
+
+	/// This hook applies outfits of actors loaded in the background once the loading task is done (see ProcessLoad3D).
+	/// The task runs on a loader thread: it calls ShouldBackgroundClone and Load3D, then reads the actor's inventory for its head.
+	struct QueuedCharacterRun
+	{
+		using Target = QueuedCharacter;
+		static inline constexpr std::size_t index{ 0x18 };
+
+		static bool thunk(void* task)
+		{
+			const bool result = func(task);
+			if (result) {
+				// The actor's handle; the task's fields sit 8 bytes later in VR.
+				const auto& handle = REL::RelocateMember<RE::ObjectRefHandle>(task, 0x2C0, 0x2C8);
+				Manager::GetSingleton()->ProcessQueuedCharacterRun(handle);
+			}
+			return result;
+		}
+
+		static inline void pre_hook()
+		{
+			logger::debug("\t\t🪝Installing QueuedCharacterRun hook...");
+		}
+
+		static inline void post_hook()
+		{
+			logger::info("\t\t🪝Installed QueuedCharacterRun hook.");
+		}
+
+		static inline REL::Relocation<decltype(thunk)> func;
+	};
+
 	/// This hook builds a map of initialOutfits for all NPCs that can have it.
 	/// The map is later used to determine when manual calls to SetOutfit should suspend/resume SPID-managed outfits.
 	struct InitItemImpl
@@ -541,6 +578,7 @@ namespace Outfits
 
 		// Initial equipping of distributed outfits.
 		stl::install_hook<Load3D>();
+		stl::install_hook<QueuedCharacterRun>();
 
 		// A bunch of cases when NPC/actor outfit needs to be reset or re-initialized.
 		stl::install_hook<Resurrect>();
