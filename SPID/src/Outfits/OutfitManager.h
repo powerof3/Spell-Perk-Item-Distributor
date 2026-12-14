@@ -232,9 +232,7 @@ namespace Outfits
 		HOOK_HANDLER(RE::NiAVObject*, Load3D, RE::Actor*, bool isBackgroundLoading)
 
 		friend struct QueuedCharacterRun;
-		bool ProcessQueuedCharacterRun(std::function<bool()> funcCall);
-
-		static void QueueOutfitApply(RE::ActorHandle);
+		void ProcessQueuedCharacterRun(RE::ObjectRefHandle);
 
 		HOOK_HANDLER(void, InitItemImpl, RE::TESNPC*)
 

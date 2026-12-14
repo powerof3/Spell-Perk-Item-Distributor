@@ -70,7 +70,13 @@ namespace Outfits
 
 		static bool thunk(void* task)
 		{
-			return Manager::GetSingleton()->ProcessQueuedCharacterRun([&] { return func(task); });
+			const bool result = func(task);
+			if (result) {
+				// The actor's handle; the task's fields sit 8 bytes later in VR.
+				const auto& handle = REL::RelocateMember<RE::ObjectRefHandle>(task, 0x2C0, 0x2C8);
+				Manager::GetSingleton()->ProcessQueuedCharacterRun(handle);
+			}
+			return result;
 		}
 
 		static inline void pre_hook()
